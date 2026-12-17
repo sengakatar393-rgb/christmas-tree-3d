@@ -25,6 +25,9 @@
         <span id="status-text">就绪</span>
       </div>
 
+      <!-- Compact real-time hand-tracking skeleton preview (shown only while camera is active) -->
+      <canvas id="hand-hud" width="144" height="108" hidden aria-hidden="true"></canvas>
+
       <!-- Minimal 4-button dock: Photo Upload, Camera, Music, Fullscreen/Immersive -->
       <nav id="controls-dock" aria-label="场景控制">
         <button id="btn-photo" class="ctrl-btn" type="button" title="上传照片" aria-label="上传照片">

@@ -12,7 +12,95 @@ const canvas = document.getElementById('scene-canvas');
 const videoEl = document.getElementById('camera-video');
 const statusPill = document.getElementById('status-pill');
 const statusText = document.getElementById('status-text');
+const handHud = document.getElementById('hand-hud');
+const handHudCtx = handHud ? handHud.getContext('2d') : null;
 const photoInput = document.getElementById('photo-input');
+
+const HAND_BONES = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [17, 18], [18, 19], [19, 20],
+  [0, 17],
+];
+const FINGERTIPS = [4, 8, 12, 16, 20];
+
+function renderHandHud(landmarks, g) {
+  if (!handHudCtx || !handHud || handHud.hidden) return;
+  const w = handHud.width;
+  const h = handHud.height;
+  handHudCtx.clearRect(0, 0, w, h);
+
+  if (!landmarks || landmarks.length < 21) {
+    // Subtle pulsing guide ring when waiting for hand to enter front camera view
+    handHudCtx.strokeStyle = 'rgba(126, 214, 255, 0.25)';
+    handHudCtx.lineWidth = 1.2;
+    handHudCtx.beginPath();
+    handHudCtx.arc(w * 0.5, h * 0.5, 16, 0, Math.PI * 2);
+    handHudCtx.stroke();
+    return;
+  }
+
+  // Draw glowing index spiral trail when tracing spiral-up gesture
+  if (gestures.spiralTrail.length > 1) {
+    handHudCtx.strokeStyle = 'rgba(180, 240, 255, 0.85)';
+    handHudCtx.lineWidth = 2.2;
+    handHudCtx.beginPath();
+    for (let i = 0; i < gestures.spiralTrail.length; i++) {
+      const pt = gestures.spiralTrail[i];
+      const px = pt.x * w;
+      const py = pt.y * h;
+      if (i === 0) handHudCtx.moveTo(px, py);
+      else handHudCtx.lineTo(px, py);
+    }
+    handHudCtx.stroke();
+  }
+
+  // Draw mirrored hand skeleton bones
+  const boneColor = g.isFist
+    ? 'rgba(105, 185, 255, 0.92)'
+    : g.isOpenPalm
+      ? 'rgba(145, 232, 255, 0.95)'
+      : g.isPinching
+        ? 'rgba(255, 224, 132, 0.95)'
+        : 'rgba(120, 212, 255, 0.85)';
+
+  handHudCtx.strokeStyle = boneColor;
+  handHudCtx.lineWidth = 1.8;
+  handHudCtx.lineCap = 'round';
+  handHudCtx.beginPath();
+  for (let i = 0; i < HAND_BONES.length; i++) {
+    const a = landmarks[HAND_BONES[i][0]];
+    const b = landmarks[HAND_BONES[i][1]];
+    handHudCtx.moveTo((1 - a.x) * w, a.y * h);
+    handHudCtx.lineTo((1 - b.x) * w, b.y * h);
+  }
+  handHudCtx.stroke();
+
+  // Draw joint dots & bright fingertips
+  for (let i = 0; i < 21; i++) {
+    const lm = landmarks[i];
+    const x = (1 - lm.x) * w;
+    const y = lm.y * h;
+    const isTip = FINGERTIPS.includes(i);
+    handHudCtx.fillStyle = isTip ? '#ffffff' : 'rgba(130, 220, 255, 0.82)';
+    handHudCtx.beginPath();
+    handHudCtx.arc(x, y, isTip ? 2.8 : 1.6, 0, Math.PI * 2);
+    handHudCtx.fill();
+  }
+
+  // Highlight pinch ring between thumb & index tip
+  if (g.isPinching) {
+    const mx = (1 - (landmarks[4].x + landmarks[8].x) * 0.5) * w;
+    const my = ((landmarks[4].y + landmarks[8].y) * 0.5) * h;
+    handHudCtx.strokeStyle = '#ffe082';
+    handHudCtx.lineWidth = 2;
+    handHudCtx.beginPath();
+    handHudCtx.arc(mx, my, 8, 0, Math.PI * 2);
+    handHudCtx.stroke();
+  }
+}
 const photoBadge = document.getElementById('photo-badge');
 
 const btnPhoto = document.getElementById('btn-photo');
@@ -104,6 +192,8 @@ function cleanupGestureInteraction(reasonText = '触控模式 · 拖动旋转 / 
   scene.setScatter(false);
   scene.setRotationPaused(false);
   scene.setLiveSpiralPreview(0);
+  if (handHud) handHud.hidden = true;
+  if (handHudCtx && handHud) handHudCtx.clearRect(0, 0, handHud.width, handHud.height);
   setStatus(reasonText, { mode: 'idle', holdMs: 1800 });
 }
 
@@ -131,6 +221,10 @@ btnCamera.addEventListener('click', async () => {
     gestures.reset();
     btnCamera.classList.add('active');
     btnCamera.setAttribute('aria-pressed', 'true');
+    if (handHud) {
+      handHud.hidden = false;
+      renderHandHud(null, { isFist: false, isOpenPalm: false, isPinching: false });
+    }
     setStatus('手势已开启 · 等待手部进入画面', { mode: 'active', holdMs: 2200 });
   } catch (err) {
     tracker.stop();
@@ -416,6 +510,7 @@ function animate(nowMs) {
     const det = tracker.detect(nowMs);
     if (det.updated) {
       const g = gestures.update(det.landmarks, nowMs, { isLowLight: det.isLowLight });
+      renderHandHud(det.landmarks, g);
       applyGestureOutput(g, det.isLowLight);
     }
   }
