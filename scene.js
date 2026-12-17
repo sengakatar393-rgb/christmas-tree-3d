@@ -353,10 +353,10 @@ export class ChristmasTreeScene {
       alpha: false,
       powerPreference: 'high-performance',
     });
-    const maxDpr = this.isMobile ? 1.25 : 2;
+    const maxDpr = this.isMobile ? 1.0 : 2;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.24;
+    this.renderer.toneMapping = this.isMobile ? THREE.LinearToneMapping : THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = this.isMobile ? 1.16 : 1.24;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.canvas.addEventListener('webglcontextlost', (e) => {
@@ -427,20 +427,21 @@ export class ChristmasTreeScene {
     this.floorHalo.position.set(0, this.treeBottomY - 0.42, 0);
     this.treeGroup.add(this.floorHalo);
 
-    // Soft atmospheric sapphire-cyan core aura sprites (cheap GPU glow without heavy postprocessing)
+    // Soft atmospheric sapphire-cyan core aura sprites (1 sprite on mobile to cut fill-rate overdraw)
     this.coreGlowSprites = [];
-    for (let i = 0; i < 3; i++) {
+    const coreCount = this.isMobile ? 1 : 3;
+    for (let i = 0; i < coreCount; i++) {
       const mat = new THREE.SpriteMaterial({
         map: this.iceGlowTex,
-        color: i === 2 ? 0xc2f2ff : i === 1 ? 0x42b6ff : 0x2072f5,
+        color: coreCount === 1 ? 0x3baeff : i === 2 ? 0xc2f2ff : i === 1 ? 0x42b6ff : 0x2072f5,
         transparent: true,
-        opacity: i === 2 ? 0.28 : 0.25,
+        opacity: coreCount === 1 ? 0.28 : i === 2 ? 0.28 : 0.25,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
       const sp = new THREE.Sprite(mat);
-      sp.position.set(0, this.treeBottomY + 1.2 + i * 1.6, 0);
-      const s = 5.9 - i * 1.2;
+      sp.position.set(0, coreCount === 1 ? this.treeBottomY + 2.5 : this.treeBottomY + 1.2 + i * 1.6, 0);
+      const s = coreCount === 1 ? 5.6 : 5.9 - i * 1.2;
       sp.scale.set(s, s, 1);
       this.treeGroup.add(sp);
       this.coreGlowSprites.push(sp);
@@ -451,7 +452,7 @@ export class ChristmasTreeScene {
   }
 
   _initBackdropStars() {
-    const count = this.isMobile ? 120 : 260;
+    const count = this.isMobile ? 70 : 260;
     const pos = new Float32Array(count * 3);
     const col = new Float32Array(count * 3);
     const c = new THREE.Color();
@@ -488,7 +489,7 @@ export class ChristmasTreeScene {
 
   _initBlueWhiteParticleTree() {
     // Rich, dazzling sculpted blue-white crystalline stardust tree — 100% GPU shader animated!
-    const count = this.isMobile ? 3000 : 8200;
+    const count = this.isMobile ? 2400 : 8200;
     const treePos = new Float32Array(count * 3);
     const scatterPos = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
@@ -540,7 +541,7 @@ export class ChristmasTreeScene {
       colors[i * 3 + 1] = color.g;
       colors[i * 3 + 2] = color.b;
 
-      sizes[i] = (isShell ? 0.14 + Math.random() * 0.24 : 0.17 + Math.random() * 0.24) * (this.isMobile ? 1.15 : 1.0);
+      sizes[i] = (isShell ? 0.14 + Math.random() * 0.24 : 0.17 + Math.random() * 0.24) * (this.isMobile ? 1.22 : 1.0);
       phases[i] = Math.random() * Math.PI * 2;
       normH[i] = h;
     }
@@ -581,7 +582,7 @@ export class ChristmasTreeScene {
 
   _initDiamondSparkles() {
     // Crisp 4-point cross-star diamond glints flashing across the outer bough tips (100% GPU shader).
-    const count = this.isMobile ? 200 : 580;
+    const count = this.isMobile ? 150 : 580;
     const treePos = new Float32Array(count * 3);
     const scatterPos = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
@@ -682,7 +683,7 @@ export class ChristmasTreeScene {
 
   _initAuroraRibbonGarlands() {
     // Triple-helix glowing white & electric-cyan stardust aurora ribbons with climbing light waves!
-    const count = this.isMobile ? 630 : 1650;
+    const count = this.isMobile ? 480 : 1650;
     const treePos = new Float32Array(count * 3);
     const scatterPos = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
@@ -765,7 +766,7 @@ export class ChristmasTreeScene {
 
   _initRisingFairyMotes() {
     // Dreamy rising ice-blue & diamond stardust motes floating continuously upward around the tree (100% GPU).
-    const count = this.isMobile ? 220 : 460;
+    const count = this.isMobile ? 130 : 460;
     const pos = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
@@ -858,7 +859,7 @@ export class ChristmasTreeScene {
 
   _initBaseFrostRings() {
     // 4 luminous swirling blue-white stardust galaxy rings under the tree base
-    const count = this.isMobile ? 620 : 1350;
+    const count = this.isMobile ? 420 : 1350;
     const pos = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
@@ -936,17 +937,23 @@ export class ChristmasTreeScene {
 
   _initCrystalOrnaments() {
     // Delicate smaller frosted crystal & pearl orbs so dazzling particles remain the hero visual
-    const count = this.isMobile ? 26 : 48;
+    const count = this.isMobile ? 24 : 48;
     this.ornamentCount = count;
 
-    const geo = new THREE.SphereGeometry(0.095, this.isMobile ? 10 : 14, this.isMobile ? 8 : 10);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      metalness: 0.85,
-      roughness: 0.12,
-      emissive: 0x16447a,
-      emissiveIntensity: 0.65,
-    });
+    const geo = new THREE.SphereGeometry(0.095, this.isMobile ? 8 : 14, this.isMobile ? 6 : 10);
+    const mat = this.isMobile
+      ? new THREE.MeshLambertMaterial({
+          color: 0xffffff,
+          emissive: 0x1e5694,
+          emissiveIntensity: 0.72,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          metalness: 0.85,
+          roughness: 0.12,
+          emissive: 0x16447a,
+          emissiveIntensity: 0.65,
+        });
 
     this.ornamentMesh = new THREE.InstancedMesh(geo, mat, count);
     this.ornTreePos = new Float32Array(count * 3);
@@ -1419,9 +1426,9 @@ export class ChristmasTreeScene {
 
   _initSnowflakesGPU() {
     // 100% GPU vertex-shader animated falling snowflakes (zero per-frame JS loops or buffer uploads!)
-    this.snowCrystal = this._createSnowLayerGPU(this.isMobile ? 210 : 520, {
+    this.snowCrystal = this._createSnowLayerGPU(this.isMobile ? 145 : 520, {
       tex: this.snowTex,
-      sizeMin: this.isMobile ? 0.2 : 0.17,
+      sizeMin: this.isMobile ? 0.22 : 0.17,
       sizeMax: this.isMobile ? 0.52 : 0.46,
       speedMin: 0.55,
       speedMax: 1.55,
@@ -1431,7 +1438,7 @@ export class ChristmasTreeScene {
       opacity: 0.94,
     });
 
-    this.snowFine = this._createSnowLayerGPU(this.isMobile ? 130 : 320, {
+    this.snowFine = this._createSnowLayerGPU(this.isMobile ? 75 : 320, {
       tex: this.iceGlowTex,
       sizeMin: 0.09,
       sizeMax: 0.2,
@@ -1807,7 +1814,7 @@ export class ChristmasTreeScene {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
 
-    const maxDpr = this.isMobile ? 1.25 : 2;
+    const maxDpr = this.isMobile ? 1.0 : 2;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.renderer.setPixelRatio(dpr);
 

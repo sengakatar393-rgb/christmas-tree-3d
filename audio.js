@@ -1,5 +1,6 @@
 // Polyphonic Christmas music box & sleigh-bell Web Audio synthesizer.
-// Initializes and resumes AudioContext synchronously inside user click callback for iOS Safari compatibility.
+// Tuned for stutter-free mobile playback: playback latencyHint, generous lookahead buffer,
+// shared filter graph, drift-recovery clamp, and synchronous iOS AudioContext unlock.
 
 const NOTE_FREQ = {
   C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.0, A3: 220.0, Bb3: 233.08, B3: 246.94,
@@ -7,10 +8,9 @@ const NOTE_FREQ = {
   C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.0,
 };
 
-// Festive medley: Jingle Bells (chorus) + We Wish You a Merry Christmas (16 + 16 beats = crisp, joyful loop).
-// Each event: { beat, len, lead, chord?, bass? }
+// Festive medley: Jingle Bells (chorus) + We Wish You a Merry Christmas (56 beats loop).
 const MEDLEY = [
-  // --- Jingle Bells Chorus (C major, 4/4, 32 beats) ---
+  // --- Jingle Bells Chorus ---
   { beat: 0, len: 1, lead: 'E5', chord: ['C4', 'E4', 'G4'], bass: 'C3' },
   { beat: 1, len: 1, lead: 'E5' },
   { beat: 2, len: 2, lead: 'E5', chord: ['C4', 'E4', 'G4'], bass: 'G3' },
@@ -42,7 +42,7 @@ const MEDLEY = [
   { beat: 27, len: 1, lead: 'D5' },
   { beat: 28, len: 3.5, lead: 'C5', chord: ['C4', 'E4', 'G4'], bass: 'C3' },
 
-  // --- We Wish You a Merry Christmas (C major, bright festive feel, 24 beats) ---
+  // --- We Wish You a Merry Christmas ---
   { beat: 32, len: 1, lead: 'G4', bass: 'G3' },
   { beat: 33, len: 1, lead: 'C5', chord: ['C4', 'E4', 'G4'], bass: 'C3' },
   { beat: 34, len: 0.5, lead: 'C5' },
@@ -86,18 +86,23 @@ const BPM = 132;
 const SEC_PER_BEAT = 60 / BPM;
 
 export class ChristmasAudioEngine {
-  constructor() {
+  constructor({ isMobile = false } = {}) {
+    this.isMobile = isMobile;
     this.ctx = null;
     this.master = null;
     this.delayNode = null;
+    this.bellFilter = null;
     this.noiseBuffer = null;
     this.isPlaying = false;
     this.timerId = null;
     this.nextStepTime = 0;
-    this.stepIndex = 0; // half-beat steps (0..TOTAL_BEATS*2 - 1)
+    this.stepIndex = 0;
     this.activeNodes = new Set();
 
-    // Index medley events by half-beat step for O(1) scheduling.
+    // Generous lookahead prevents mobile main-thread spikes (camera/WebGL) from starving the audio queue.
+    this.lookaheadSec = isMobile ? 0.65 : 0.3;
+    this.scheduleIntervalMs = isMobile ? 120 : 60;
+
     this.eventsByStep = new Map();
     for (const ev of MEDLEY) {
       const step = Math.round(ev.beat * 2);
@@ -112,26 +117,41 @@ export class ChristmasAudioEngine {
     if (!AudioCtx) return null;
 
     if (!this.ctx) {
-      this.ctx = new AudioCtx();
+      // Request 'playback' latencyHint for a larger hardware audio buffer (prevents mobile crackling/stutter).
+      try {
+        this.ctx = new AudioCtx({ latencyHint: 'playback' });
+      } catch {
+        this.ctx = new AudioCtx();
+      }
+
       this.master = this.ctx.createGain();
       this.master.gain.value = 0.0001;
-
-      // Subtle warm stereo/echo tail for music-box sparkle.
-      this.delayNode = this.ctx.createDelay(0.5);
-      this.delayNode.delayTime.value = 0.22;
-      const feedback = this.ctx.createGain();
-      feedback.gain.value = 0.24;
-      const wet = this.ctx.createGain();
-      wet.gain.value = 0.28;
-
-      this.delayNode.connect(feedback);
-      feedback.connect(this.delayNode);
-      this.delayNode.connect(wet);
-      wet.connect(this.master);
       this.master.connect(this.ctx.destination);
 
-      // Pre-build short noise buffer for sleigh-bell percussion.
-      const len = Math.floor(this.ctx.sampleRate * 0.12);
+      // Single shared bandpass filter reused by all sleigh bells (zero per-note filter allocations!).
+      this.bellFilter = this.ctx.createBiquadFilter();
+      this.bellFilter.type = 'bandpass';
+      this.bellFilter.frequency.value = 7000;
+      this.bellFilter.Q.value = 2.8;
+      this.bellFilter.connect(this.master);
+
+      // Subtle echo tail on desktop only (skipped on mobile to save continuous audio-thread DSP).
+      if (!this.isMobile && typeof this.ctx.createDelay === 'function') {
+        this.delayNode = this.ctx.createDelay(0.5);
+        this.delayNode.delayTime.value = 0.22;
+        const feedback = this.ctx.createGain();
+        feedback.gain.value = 0.22;
+        const wet = this.ctx.createGain();
+        wet.gain.value = 0.25;
+
+        this.delayNode.connect(feedback);
+        feedback.connect(this.delayNode);
+        this.delayNode.connect(wet);
+        wet.connect(this.master);
+      }
+
+      // Pre-build short noise buffer for sleigh-bell shimmer.
+      const len = Math.floor(this.ctx.sampleRate * 0.1);
       const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const data = buf.getChannelData(0);
       for (let i = 0; i < len; i++) {
@@ -140,12 +160,12 @@ export class ChristmasAudioEngine {
       this.noiseBuffer = buf;
     }
 
-    // Must be called synchronously inside the click handler on iOS Safari.
+    // Must be called synchronously inside user click callback on iOS Safari.
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
 
-    // Play a 1-sample silent buffer synchronously to force iOS WebAudio unlock.
+    // Play a 1-sample silent buffer synchronously to force iOS WebAudio hardware unlock.
     try {
       const unlockBuf = this.ctx.createBuffer(1, 1, 22050);
       const unlockSrc = this.ctx.createBufferSource();
@@ -177,48 +197,53 @@ export class ChristmasAudioEngine {
   _playCelesta(freq, startTime, duration) {
     const ctx = this.ctx;
     const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
     const gain = ctx.createGain();
+    const decay = Math.max(0.24, duration * (this.isMobile ? 1.25 : 1.15));
 
     osc1.type = 'triangle';
     osc1.frequency.setValueAtTime(freq, startTime);
-    osc2.type = 'sine';
-    osc2.frequency.setValueAtTime(freq * 2, startTime);
-
-    const overtoneGain = ctx.createGain();
-    overtoneGain.gain.setValueAtTime(0.22, startTime);
 
     gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.linearRampToValueAtTime(0.24, startTime + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0008, startTime + Math.max(0.22, duration * 1.15));
+    gain.gain.linearRampToValueAtTime(this.isMobile ? 0.28 : 0.24, startTime + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0008, startTime + decay);
 
     osc1.connect(gain);
-    osc2.connect(overtoneGain);
-    overtoneGain.connect(gain);
-
     gain.connect(this.master);
-    gain.connect(this.delayNode);
+    if (this.delayNode) gain.connect(this.delayNode);
 
-    const stopAt = startTime + Math.max(0.26, duration * 1.2) + 0.04;
+    const stopAt = startTime + decay + 0.04;
     osc1.start(startTime);
-    osc2.start(startTime);
     this._trackNode(osc1, stopAt);
-    this._trackNode(osc2, stopAt);
+
+    // Desktop adds bright upper octave chime overtone; mobile stays single-oscillator for lower audio-thread load.
+    if (!this.isMobile) {
+      const osc2 = ctx.createOscillator();
+      const overtoneGain = ctx.createGain();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(freq * 2, startTime);
+      overtoneGain.gain.setValueAtTime(0.22, startTime);
+      osc2.connect(overtoneGain);
+      overtoneGain.connect(gain);
+      osc2.start(startTime);
+      this._trackNode(osc2, stopAt);
+    }
   }
 
   _playChord(notes, startTime, duration) {
     const ctx = this.ctx;
-    for (let i = 0; i < notes.length; i++) {
+    // On mobile play 2 warm chord tones (root + third) instead of 3 to reduce concurrent voices cleanly.
+    const count = this.isMobile ? Math.min(2, notes.length) : notes.length;
+    for (let i = 0; i < count; i++) {
       const freq = NOTE_FREQ[notes[i]];
       if (!freq) continue;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const t = startTime + i * 0.02; // gentle harp roll
+      const t = startTime + i * 0.018;
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, t);
 
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(0.06, t + 0.04);
+      gain.gain.linearRampToValueAtTime(0.065, t + 0.04);
       gain.gain.exponentialRampToValueAtTime(0.0008, t + duration);
 
       osc.connect(gain);
@@ -236,7 +261,7 @@ export class ChristmasAudioEngine {
     osc.frequency.setValueAtTime(freq, startTime);
 
     gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.linearRampToValueAtTime(0.14, startTime + 0.025);
+    gain.gain.linearRampToValueAtTime(0.15, startTime + 0.025);
     gain.gain.exponentialRampToValueAtTime(0.0008, startTime + duration);
 
     osc.connect(gain);
@@ -246,54 +271,52 @@ export class ChristmasAudioEngine {
   }
 
   _playSleighBell(startTime, accent) {
-    if (!this.noiseBuffer) return;
+    if (!this.noiseBuffer || !this.bellFilter) return;
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
 
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(accent ? 7400 : 6200, startTime);
-    bp.Q.value = 3.2;
-
     const gain = ctx.createGain();
-    const peak = accent ? 0.085 : 0.042;
+    const peak = accent ? 0.095 : 0.045;
     gain.gain.setValueAtTime(0.0001, startTime);
     gain.gain.linearRampToValueAtTime(peak, startTime + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.0005, startTime + 0.09);
+    gain.gain.exponentialRampToValueAtTime(0.0005, startTime + 0.085);
 
-    src.connect(bp);
-    bp.connect(gain);
-    gain.connect(this.master);
+    src.connect(gain);
+    gain.connect(this.bellFilter);
     src.start(startTime);
-    this._trackNode(src, startTime + 0.11);
-  }
-
-  _playSparkleChime() {
-    if (!this.ctx || !this.isPlaying) return;
-    const now = this.ctx.currentTime + 0.02;
-    const chime = ['C5', 'E5', 'G5', 'A5'];
-    chime.forEach((n, i) => {
-      this._playCelesta(NOTE_FREQ[n], now + i * 0.065, 0.7);
-    });
+    this._trackNode(src, startTime + 0.1);
   }
 
   playCelebrationChime() {
-    this._playSparkleChime();
+    if (!this.ctx || !this.isPlaying) return;
+    const now = this.ctx.currentTime + 0.03;
+    const chime = this.isMobile ? ['C5', 'G5', 'A5'] : ['C5', 'E5', 'G5', 'A5'];
+    chime.forEach((n, i) => {
+      this._playCelesta(NOTE_FREQ[n], now + i * 0.07, 0.72);
+    });
   }
 
   _scheduleAhead() {
     if (!this.isPlaying || !this.ctx) return;
-    const lookaheadSec = 0.18;
+    const now = this.ctx.currentTime;
     const halfBeatSec = SEC_PER_BEAT * 0.5;
     const totalSteps = TOTAL_BEATS * 2;
 
-    while (this.nextStepTime < this.ctx.currentTime + lookaheadSec) {
+    // Drift protection: if main thread paused (e.g. tab switch or heavy spike), skip stale backlog cleanly
+    // instead of firing multiple stacked notes at once.
+    if (this.nextStepTime < now - 0.06) {
+      this.nextStepTime = now + 0.06;
+    }
+
+    while (this.nextStepTime < now + this.lookaheadSec) {
       const step = this.stepIndex;
       const t = this.nextStepTime;
 
-      // Sleigh-bell rhythm on every eighth note, accented on beats.
-      this._playSleighBell(t, step % 2 === 0);
+      // Mobile plays crisp beat-aligned sleigh bells (half the nodes); desktop plays eighth-note shimmer.
+      if (!this.isMobile || step % 2 === 0) {
+        this._playSleighBell(t, step % 2 === 0);
+      }
 
       const events = this.eventsByStep.get(step);
       if (events) {
@@ -303,16 +326,26 @@ export class ChristmasAudioEngine {
             this._playCelesta(NOTE_FREQ[ev.lead], t, dur);
           }
           if (ev.chord) {
-            this._playChord(ev.chord, t, SEC_PER_BEAT * 1.85);
+            this._playChord(ev.chord, t, SEC_PER_BEAT * 1.8);
           }
           if (ev.bass && NOTE_FREQ[ev.bass]) {
-            this._playBass(NOTE_FREQ[ev.bass], t, SEC_PER_BEAT * 1.6);
+            this._playBass(NOTE_FREQ[ev.bass], t, SEC_PER_BEAT * 1.55);
           }
         }
       }
 
       this.nextStepTime += halfBeatSec;
       this.stepIndex = (this.stepIndex + 1) % totalSteps;
+    }
+  }
+
+  setBackgroundPaused(paused) {
+    if (!this.ctx || !this.isPlaying) return;
+    if (paused) {
+      if (this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+    } else if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+      this.nextStepTime = this.ctx.currentTime + 0.08;
     }
   }
 
@@ -336,9 +369,9 @@ export class ChristmasAudioEngine {
     this.master.gain.setValueAtTime(Math.max(0.0001, this.master.gain.value), now);
     this.master.gain.linearRampToValueAtTime(0.75, now + 0.06);
 
-    this.nextStepTime = now + 0.04;
+    this.nextStepTime = now + 0.06;
     this._scheduleAhead();
-    this.timerId = window.setInterval(() => this._scheduleAhead(), 50);
+    this.timerId = window.setInterval(() => this._scheduleAhead(), this.scheduleIntervalMs);
     return true;
   }
 

@@ -26,14 +26,18 @@ const HAND_BONES = [
 ];
 const FINGERTIPS = [4, 8, 12, 16, 20];
 
+let hudShowingIdleRing = false;
+
 function renderHandHud(landmarks, g) {
   if (!handHudCtx || !handHud || handHud.hidden) return;
   const w = handHud.width;
   const h = handHud.height;
-  handHudCtx.clearRect(0, 0, w, h);
 
   if (!landmarks || landmarks.length < 21) {
-    // Subtle pulsing guide ring when waiting for hand to enter front camera view
+    if (hudShowingIdleRing) return;
+    hudShowingIdleRing = true;
+    handHudCtx.clearRect(0, 0, w, h);
+    // Subtle guide ring when waiting for hand to enter front camera view
     handHudCtx.strokeStyle = 'rgba(126, 214, 255, 0.25)';
     handHudCtx.lineWidth = 1.2;
     handHudCtx.beginPath();
@@ -41,6 +45,9 @@ function renderHandHud(landmarks, g) {
     handHudCtx.stroke();
     return;
   }
+
+  hudShowingIdleRing = false;
+  handHudCtx.clearRect(0, 0, w, h);
 
   // Draw glowing index spiral trail when tracing spiral-up gesture
   if (gestures.spiralTrail.length > 1) {
@@ -120,7 +127,7 @@ function setStatus(text, { mode = 'idle', holdMs = 0 } = {}) {
 }
 
 // --- Core subsystems ---
-const audio = new ChristmasAudioEngine();
+const audio = new ChristmasAudioEngine({ isMobile: isMobileDevice });
 const gestures = new GestureController();
 const tracker = new HandTracker(videoEl, { isMobile: isMobileDevice });
 
@@ -192,6 +199,7 @@ function cleanupGestureInteraction(reasonText = '触控模式 · 拖动旋转 / 
   scene.setScatter(false);
   scene.setRotationPaused(false);
   scene.setLiveSpiralPreview(0);
+  hudShowingIdleRing = false;
   if (handHud) handHud.hidden = true;
   if (handHudCtx && handHud) handHudCtx.clearRect(0, 0, handHud.width, handHud.height);
   setStatus(reasonText, { mode: 'idle', holdMs: 1800 });
@@ -434,12 +442,31 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', handleResize);
 }
 
-// Clean up camera if user backgrounds tab on mobile
+// Pause render loop & suspend audio when tab/app is backgrounded to keep mobile cool and save battery.
+let rafId = null;
+
+function startLoop() {
+  if (rafId === null) {
+    scene.clock.getDelta();
+    rafId = requestAnimationFrame(animate);
+  }
+}
+
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && tracker.active) {
-    gestures.reset();
-    scene.setRotationPaused(false);
-    scene.setLiveSpiralPreview(0);
+  if (document.hidden) {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    audio.setBackgroundPaused(true);
+    if (tracker.active) {
+      gestures.reset();
+      scene.setRotationPaused(false);
+      scene.setLiveSpiralPreview(0);
+    }
+  } else {
+    audio.setBackgroundPaused(false);
+    startLoop();
   }
 });
 
@@ -502,15 +529,16 @@ function applyGestureOutput(g, isLowLight) {
   }
 }
 
-// --- Main Render + Throttled Hand Inference Loop ---
+// --- Main Render + Pipelined Hand Inference Loop ---
 function animate(nowMs) {
-  requestAnimationFrame(animate);
+  rafId = requestAnimationFrame(animate);
+
+  // Render first so mobile GPU starts rasterizing while CPU runs throttled MediaPipe inference concurrently.
+  scene.update();
 
   if (tracker.active) {
-    // During the 2.85s spiral-up climax on mobile, relax hand inference cadence (~180ms)
-    // so MediaPipe CPU work does not compete with the spiral vortex & star ignition animation.
     if (isMobileDevice) {
-      tracker.baseIntervalMs = scene.isSpiralClimaxActive() ? 180 : 65;
+      tracker.baseIntervalMs = scene.isSpiralClimaxActive() ? 180 : 70;
     }
     const det = tracker.detect(nowMs);
     if (det.updated) {
@@ -519,8 +547,6 @@ function animate(nowMs) {
       applyGestureOutput(g, det.isLowLight);
     }
   }
-
-  scene.update();
 }
 
 // Expose minimal verification handle for automated testing without adding UI clutter.
@@ -539,4 +565,4 @@ window.__TREE_APP__ = {
 };
 
 setStatus('就绪 · 可触屏旋转或开启手势', { mode: 'idle' });
-requestAnimationFrame(animate);
+startLoop();

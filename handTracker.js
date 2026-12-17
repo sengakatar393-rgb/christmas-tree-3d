@@ -255,17 +255,23 @@ export class HandTracker {
     if (this.active) return;
 
     if (onStatus) onStatus('正在请求前置摄像头...');
-    // Use 320x240 on mobile (MediaPipe internally resizes to 224x224; 4x less CPU decode/copy!)
-    const targetW = this.isMobile ? 320 : 640;
-    const targetH = this.isMobile ? 240 : 480;
+    // Use 320x240 @ 15fps on mobile (MediaPipe resizes to 224x224 internally; cuts camera decode & phone heat!)
+    const videoConstraints = this.isMobile
+      ? {
+          facingMode: { ideal: 'user' },
+          width: { ideal: 320 },
+          height: { ideal: 240 },
+          frameRate: { ideal: 15, max: 20 },
+        }
+      : {
+          facingMode: { ideal: 'user' },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+        };
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'user' },
-          width: { ideal: targetW },
-          height: { ideal: targetH },
-        },
+        video: videoConstraints,
         audio: false,
       });
     } catch (primaryErr) {
