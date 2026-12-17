@@ -114,8 +114,9 @@ export class HandTracker {
     this.stream = null;
     this.active = false;
 
-    // Mobile throttled to ~18fps (55ms) so gesture inference never starves WebGL rendering.
-    this.minIntervalMs = isMobile ? 55 : 33;
+    // Mobile throttled to ~15fps base and adapted to inference cost so WebGL never stutters.
+    this.baseIntervalMs = isMobile ? 65 : 33;
+    this.minIntervalMs = this.baseIntervalMs;
     this.lastDetectMs = 0;
     this.lastVideoTime = -1;
     this.lastVideoTs = 0;
@@ -254,13 +255,16 @@ export class HandTracker {
     if (this.active) return;
 
     if (onStatus) onStatus('正在请求前置摄像头...');
+    // Use 320x240 on mobile (MediaPipe internally resizes to 224x224; 4x less CPU decode/copy!)
+    const targetW = this.isMobile ? 320 : 640;
+    const targetH = this.isMobile ? 240 : 480;
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: 'user' },
-          width: { ideal: 640 },
-          height: { ideal: 480 },
+          width: { ideal: targetW },
+          height: { ideal: targetH },
         },
         audio: false,
       });
@@ -377,6 +381,7 @@ export class HandTracker {
     this.lastVideoTs = ts;
 
     let landmarks = null;
+    const detectStart = performance.now();
     try {
       // Always prefer raw video frame first (zero copy, highest FPS).
       const result = this.landmarker.detectForVideo(this.video, ts);
@@ -390,7 +395,7 @@ export class HandTracker {
           this.isLowLight &&
           this._supportsCanvasFilter &&
           this.consecutiveMisses >= 4 &&
-          nowMs - this.lastBoostMs >= 140
+          nowMs - this.lastBoostMs >= 160
         ) {
           this.lastBoostMs = nowMs;
           this._boostCtx.filter = 'brightness(1.7) contrast(1.25)';
@@ -408,6 +413,12 @@ export class HandTracker {
     } catch {
       // Recover cleanly on transient inference error without crashing render loop.
       landmarks = null;
+    }
+
+    // Adapt interval so synchronous inference never consumes more than ~35% of the frame budget on mobile.
+    const detectCost = performance.now() - detectStart;
+    if (this.isMobile) {
+      this.minIntervalMs = Math.min(140, Math.max(this.baseIntervalMs, detectCost * 2.2));
     }
 
     return { updated: true, landmarks, isLowLight: this.isLowLight };

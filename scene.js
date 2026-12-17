@@ -215,6 +215,7 @@ export class ChristmasTreeScene {
     // Interactive state
     this.targetScatter = 0;
     this.scatter = 0;
+    this._needsRestSnap = true;
     this.rotationY = 0;
     this.rotationVelocity = 0;
     this.autoRotatePaused = false;
@@ -273,11 +274,11 @@ export class ChristmasTreeScene {
   _initRenderer() {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      antialias: !this.isMobile,
       alpha: false,
       powerPreference: 'high-performance',
     });
-    const maxDpr = this.isMobile ? 1.5 : 2;
+    const maxDpr = this.isMobile ? 1.15 : 2;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.14;
@@ -415,7 +416,7 @@ export class ChristmasTreeScene {
   }
 
   _initTreeFoliage() {
-    const count = this.isMobile ? 460 : 920;
+    const count = this.isMobile ? 260 : 920;
     this.foliageCount = count;
 
     // Tapered 5-sided pine bough tuft geometry kept compact so ornaments/lights gleam outside the silhouette.
@@ -471,7 +472,7 @@ export class ChristmasTreeScene {
       this.foliageTreeEuler[i * 3 + 1] = _euler.y;
       this.foliageTreeEuler[i * 3 + 2] = _euler.z;
 
-      const sc = (0.68 + (1 - h) * 0.66) * (0.85 + Math.random() * 0.3) * (this.isMobile ? 1.15 : 1.0);
+      const sc = (0.68 + (1 - h) * 0.66) * (0.85 + Math.random() * 0.3) * (this.isMobile ? 1.32 : 1.0);
       this.foliageScale[i] = sc;
       this.foliagePhase[i] = Math.random() * Math.PI * 2;
 
@@ -493,7 +494,7 @@ export class ChristmasTreeScene {
   }
 
   _initGlowingParticles() {
-    const count = this.isMobile ? 1150 : 2500;
+    const count = this.isMobile ? 540 : 2500;
     this.particleCount = count;
 
     this.pCurPos = new Float32Array(count * 3);
@@ -604,10 +605,10 @@ export class ChristmasTreeScene {
   }
 
   _initOrnaments() {
-    const count = this.isMobile ? 48 : 88;
+    const count = this.isMobile ? 36 : 88;
     this.ornamentCount = count;
 
-    const geo = new THREE.SphereGeometry(0.145, 16, 12);
+    const geo = new THREE.SphereGeometry(0.145, this.isMobile ? 10 : 16, this.isMobile ? 8 : 12);
     const mat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       metalness: 0.72,
@@ -654,7 +655,7 @@ export class ChristmasTreeScene {
   }
 
   _initFairyLights() {
-    const count = this.isMobile ? 190 : 380;
+    const count = this.isMobile ? 120 : 380;
     this.lightCount = count;
 
     this.lightCurPos = new Float32Array(count * 3);
@@ -1161,11 +1162,11 @@ export class ChristmasTreeScene {
 
   _initSnowflakes() {
     // Layer 1: Crisp visible crystal snowflakes of varying sizes & speeds
-    const crystalCount = this.isMobile ? 230 : 540;
+    const crystalCount = this.isMobile ? 125 : 540;
     this.snowCrystal = this._createSnowLayer(crystalCount, {
       tex: this.snowTex,
-      sizeMin: this.isMobile ? 0.22 : 0.18,
-      sizeMax: this.isMobile ? 0.54 : 0.48,
+      sizeMin: this.isMobile ? 0.24 : 0.18,
+      sizeMax: this.isMobile ? 0.56 : 0.48,
       speedMin: 0.55,
       speedMax: 1.55,
       spreadX: 22,
@@ -1175,7 +1176,7 @@ export class ChristmasTreeScene {
     });
 
     // Layer 2: Finer distant snow flurries for atmospheric depth
-    const fineCount = this.isMobile ? 140 : 340;
+    const fineCount = this.isMobile ? 65 : 340;
     this.snowFine = this._createSnowLayer(fineCount, {
       tex: this.coolGlowTex,
       sizeMin: 0.09,
@@ -1552,7 +1553,7 @@ export class ChristmasTreeScene {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
 
-    const maxDpr = this.isMobile ? 1.5 : 2;
+    const maxDpr = this.isMobile ? 1.15 : 2;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.renderer.setPixelRatio(dpr);
 
@@ -1798,90 +1799,102 @@ export class ChristmasTreeScene {
     // 1) Update spiral vortex & wave height
     const spiral = this._updateSpiralVortex(dt, t);
 
-    // 2) Update foliage InstancedMesh
-    for (let i = 0; i < this.foliageCount; i++) {
-      const ix = i * 3;
-      const x = lerp(this.foliageTreePos[ix], this.foliageScatterPos[ix], sc);
-      const y = lerp(this.foliageTreePos[ix + 1], this.foliageScatterPos[ix + 1], sc);
-      const z = lerp(this.foliageTreePos[ix + 2], this.foliageScatterPos[ix + 2], sc);
-      const bob = Math.sin(t * 1.4 + this.foliagePhase[i]) * (0.015 + sc * 0.14);
+    // Skip heavy per-element CPU morphing & GPU buffer uploads when tree is fully assembled and idle.
+    const isMorphing = sc > 0.001 || Math.abs(this.targetScatter - this.scatter) > 0.001;
+    const needsGeoUpdate = isMorphing || spiral.active || this._needsRestSnap;
 
-      _dummy.position.set(x, y + bob, z);
-      _dummy.rotation.set(
-        this.foliageTreeEuler[ix] + sc * Math.sin(t + this.foliagePhase[i]) * 0.6,
-        this.foliageTreeEuler[ix + 1] + sc * t * 0.4,
-        this.foliageTreeEuler[ix + 2]
-      );
-      _dummy.scale.setScalar(this.foliageScale[i] * lerp(1, 0.72, sc));
-      _dummy.updateMatrix();
-      this.foliageMesh.setMatrixAt(i, _dummy.matrix);
-    }
-    this.foliageMesh.instanceMatrix.needsUpdate = true;
+    if (needsGeoUpdate) {
+      const snapToRest = !isMorphing && !spiral.active;
+      const effSc = snapToRest ? 0 : sc;
 
-    // 3) Update glowing tree particles (scatter + slow galaxy swirl + spiral-up vortex wave!)
-    const swirlAngle = sc * t * 0.24;
-    const cosSwirl = Math.cos(swirlAngle);
-    const sinSwirl = Math.sin(swirlAngle);
+      // 2) Update foliage InstancedMesh
+      for (let i = 0; i < this.foliageCount; i++) {
+        const ix = i * 3;
+        const x = lerp(this.foliageTreePos[ix], this.foliageScatterPos[ix], effSc);
+        const y = lerp(this.foliageTreePos[ix + 1], this.foliageScatterPos[ix + 1], effSc);
+        const z = lerp(this.foliageTreePos[ix + 2], this.foliageScatterPos[ix + 2], effSc);
+        const bob = effSc > 0 ? Math.sin(t * 1.4 + this.foliagePhase[i]) * (0.015 + effSc * 0.14) : 0;
 
-    for (let i = 0; i < this.particleCount; i++) {
-      const ix = i * 3;
-      const sx = this.pScatterPos[ix];
-      const sz = this.pScatterPos[ix + 2];
-      // Slow independent particle rotation when scattered
-      const rotSx = sx * cosSwirl - sz * sinSwirl;
-      const rotSz = sx * sinSwirl + sz * cosSwirl;
-
-      let x = lerp(this.pTreePos[ix], rotSx, sc);
-      let y = lerp(this.pTreePos[ix + 1], this.pScatterPos[ix + 1], sc);
-      let z = lerp(this.pTreePos[ix + 2], rotSz, sc);
-
-      if (spiral.active) {
-        const dh = spiral.waveH - this.pNormH[i];
-        if (dh > -0.08 && dh < 0.34) {
-          const pull = Math.sin(clamp((dh + 0.08) / 0.42, 0, 1) * Math.PI);
-          const spin = pull * 2.2;
-          const cs = Math.cos(spin);
-          const sn = Math.sin(spin);
-          const rx = x * cs - z * sn;
-          const rz = x * sn + z * cs;
-          x = lerp(x, rx * 0.82, pull * 0.75);
-          z = lerp(z, rz * 0.82, pull * 0.75);
-          y += pull * 0.65;
-        }
+        _dummy.position.set(x, y + bob, z);
+        _dummy.rotation.set(
+          this.foliageTreeEuler[ix] + effSc * Math.sin(t + this.foliagePhase[i]) * 0.6,
+          this.foliageTreeEuler[ix + 1] + effSc * t * 0.4,
+          this.foliageTreeEuler[ix + 2]
+        );
+        _dummy.scale.setScalar(this.foliageScale[i] * lerp(1, 0.72, effSc));
+        _dummy.updateMatrix();
+        this.foliageMesh.setMatrixAt(i, _dummy.matrix);
       }
+      this.foliageMesh.instanceMatrix.needsUpdate = true;
 
-      this.pCurPos[ix] = x;
-      this.pCurPos[ix + 1] = y + Math.sin(t * 1.9 + this.pPhase[i]) * (0.02 + sc * 0.09);
-      this.pCurPos[ix + 2] = z;
+      // 3) Update glowing tree particles (scatter + slow galaxy swirl + spiral-up vortex wave!)
+      const swirlAngle = effSc * t * 0.24;
+      const cosSwirl = Math.cos(swirlAngle);
+      const sinSwirl = Math.sin(swirlAngle);
+
+      for (let i = 0; i < this.particleCount; i++) {
+        const ix = i * 3;
+        const sx = this.pScatterPos[ix];
+        const sz = this.pScatterPos[ix + 2];
+        const rotSx = sx * cosSwirl - sz * sinSwirl;
+        const rotSz = sx * sinSwirl + sz * cosSwirl;
+
+        let x = lerp(this.pTreePos[ix], rotSx, effSc);
+        let y = lerp(this.pTreePos[ix + 1], this.pScatterPos[ix + 1], effSc);
+        let z = lerp(this.pTreePos[ix + 2], rotSz, effSc);
+
+        if (spiral.active) {
+          const dh = spiral.waveH - this.pNormH[i];
+          if (dh > -0.08 && dh < 0.34) {
+            const pull = Math.sin(clamp((dh + 0.08) / 0.42, 0, 1) * Math.PI);
+            const spin = pull * 2.2;
+            const cs = Math.cos(spin);
+            const sn = Math.sin(spin);
+            const rx = x * cs - z * sn;
+            const rz = x * sn + z * cs;
+            x = lerp(x, rx * 0.82, pull * 0.75);
+            z = lerp(z, rz * 0.82, pull * 0.75);
+            y += pull * 0.65;
+          }
+        }
+
+        this.pCurPos[ix] = x;
+        this.pCurPos[ix + 1] =
+          y + (effSc > 0 ? Math.sin(t * 1.9 + this.pPhase[i]) * (0.02 + effSc * 0.09) : 0);
+        this.pCurPos[ix + 2] = z;
+      }
+      this.treeParticles.geometry.attributes.position.needsUpdate = true;
+
+      // 4) Update colorful ornaments
+      for (let i = 0; i < this.ornamentCount; i++) {
+        const ix = i * 3;
+        _dummy.position.set(
+          lerp(this.ornTreePos[ix], this.ornScatterPos[ix], effSc),
+          lerp(this.ornTreePos[ix + 1], this.ornScatterPos[ix + 1], effSc) +
+            (effSc > 0 ? Math.sin(t * 1.6 + this.ornPhase[i]) * (0.018 + effSc * 0.12) : 0),
+          lerp(this.ornTreePos[ix + 2], this.ornScatterPos[ix + 2], effSc)
+        );
+        _dummy.rotation.set(0, effSc > 0 ? t * 0.6 + this.ornPhase[i] : this.ornPhase[i], 0);
+        _dummy.scale.setScalar(this.ornScale[i]);
+        _dummy.updateMatrix();
+        this.ornamentMesh.setMatrixAt(i, _dummy.matrix);
+      }
+      this.ornamentMesh.instanceMatrix.needsUpdate = true;
+
+      // 5) Update fairy light bulbs
+      for (let i = 0; i < this.lightCount; i++) {
+        const ix = i * 3;
+        this.lightCurPos[ix] = lerp(this.lightTreePos[ix], this.lightScatterPos[ix], effSc);
+        this.lightCurPos[ix + 1] = lerp(this.lightTreePos[ix + 1], this.lightScatterPos[ix + 1], effSc);
+        this.lightCurPos[ix + 2] = lerp(this.lightTreePos[ix + 2], this.lightScatterPos[ix + 2], effSc);
+      }
+      this.fairyLights.geometry.attributes.position.needsUpdate = true;
+
+      this._needsRestSnap = !snapToRest;
     }
-    this.treeParticles.geometry.attributes.position.needsUpdate = true;
+
     this.particleUniforms.uTime.value = t;
     this.particleUniforms.uBoost.value = 1.0 + this.starGlowBoost * 0.28 + (spiral.active ? 0.16 : 0);
-
-    // 4) Update colorful ornaments
-    for (let i = 0; i < this.ornamentCount; i++) {
-      const ix = i * 3;
-      _dummy.position.set(
-        lerp(this.ornTreePos[ix], this.ornScatterPos[ix], sc),
-        lerp(this.ornTreePos[ix + 1], this.ornScatterPos[ix + 1], sc) +
-          Math.sin(t * 1.6 + this.ornPhase[i]) * (0.018 + sc * 0.12),
-        lerp(this.ornTreePos[ix + 2], this.ornScatterPos[ix + 2], sc)
-      );
-      _dummy.rotation.set(0, t * 0.6 + this.ornPhase[i], 0);
-      _dummy.scale.setScalar(this.ornScale[i]);
-      _dummy.updateMatrix();
-      this.ornamentMesh.setMatrixAt(i, _dummy.matrix);
-    }
-    this.ornamentMesh.instanceMatrix.needsUpdate = true;
-
-    // 5) Update fairy light bulbs
-    for (let i = 0; i < this.lightCount; i++) {
-      const ix = i * 3;
-      this.lightCurPos[ix] = lerp(this.lightTreePos[ix], this.lightScatterPos[ix], sc);
-      this.lightCurPos[ix + 1] = lerp(this.lightTreePos[ix + 1], this.lightScatterPos[ix + 1], sc);
-      this.lightCurPos[ix + 2] = lerp(this.lightTreePos[ix + 2], this.lightScatterPos[ix + 2], sc);
-    }
-    this.fairyLights.geometry.attributes.position.needsUpdate = true;
     this.lightUniforms.uTime.value = t;
 
     // 6) Update uploaded photo pendants (hang neatly on tree & scatter smoothly with open palm)
