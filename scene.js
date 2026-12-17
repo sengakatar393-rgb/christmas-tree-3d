@@ -211,6 +211,7 @@ const PARTICLE_VERT = `
   uniform float uSpiralActive;
   uniform float uSpiralWave;
   uniform float uWaveMix;
+  uniform float uMaxPointSize;
 
   void main() {
     vColor = color;
@@ -257,8 +258,8 @@ const PARTICLE_VERT = `
 
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
-    float sizeMult = uBoost * (1.0 + spiralBoost * 0.58 + wave * uWaveMix * 0.22);
-    gl_PointSize = clamp(aSize * sizeMult * uPixelRatio * (275.0 / max(1.0, -mv.z)), 1.5, 46.0);
+    float sizeMult = uBoost * (1.0 + spiralBoost * 0.28 + wave * uWaveMix * 0.18);
+    gl_PointSize = clamp(aSize * sizeMult * uPixelRatio * (275.0 / max(1.0, -mv.z)), 1.5, uMaxPointSize);
   }
 `;
 
@@ -487,7 +488,7 @@ export class ChristmasTreeScene {
 
   _initBlueWhiteParticleTree() {
     // Rich, dazzling sculpted blue-white crystalline stardust tree — 100% GPU shader animated!
-    const count = this.isMobile ? 3800 : 8200;
+    const count = this.isMobile ? 3000 : 8200;
     const treePos = new Float32Array(count * 3);
     const scatterPos = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
@@ -561,6 +562,7 @@ export class ChristmasTreeScene {
       uSpiralActive: { value: 0 },
       uSpiralWave: { value: 0 },
       uWaveMix: { value: 0.2 },
+      uMaxPointSize: { value: this.isMobile ? 20.0 : 44.0 },
     };
 
     const mat = new THREE.ShaderMaterial({
@@ -579,7 +581,7 @@ export class ChristmasTreeScene {
 
   _initDiamondSparkles() {
     // Crisp 4-point cross-star diamond glints flashing across the outer bough tips (100% GPU shader).
-    const count = this.isMobile ? 260 : 580;
+    const count = this.isMobile ? 200 : 580;
     const treePos = new Float32Array(count * 3);
     const scatterPos = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
@@ -629,6 +631,7 @@ export class ChristmasTreeScene {
       uScatter: { value: 0 },
       uPixelRatio: { value: this.renderer.getPixelRatio() },
       uTex: { value: this.flareTex },
+      uMaxPointSize: { value: this.isMobile ? 24.0 : 42.0 },
     };
 
     const mat = new THREE.ShaderMaterial({
@@ -642,6 +645,7 @@ export class ChristmasTreeScene {
         uniform float uTime;
         uniform float uScatter;
         uniform float uPixelRatio;
+        uniform float uMaxPointSize;
         void main() {
           vColor = color;
           float swirl = uScatter * uTime * 0.24;
@@ -653,7 +657,7 @@ export class ChristmasTreeScene {
           vFlash = 0.14 + 0.86 * pulse;
           vec4 mv = modelViewMatrix * vec4(pos, 1.0);
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp(aSize * (0.65 + 0.7 * pulse) * uPixelRatio * (280.0 / max(1.0, -mv.z)), 2.0, 42.0);
+          gl_PointSize = clamp(aSize * (0.65 + 0.7 * pulse) * uPixelRatio * (280.0 / max(1.0, -mv.z)), 2.0, uMaxPointSize);
         }
       `,
       fragmentShader: `
@@ -678,7 +682,7 @@ export class ChristmasTreeScene {
 
   _initAuroraRibbonGarlands() {
     // Triple-helix glowing white & electric-cyan stardust aurora ribbons with climbing light waves!
-    const count = this.isMobile ? 780 : 1650;
+    const count = this.isMobile ? 630 : 1650;
     const treePos = new Float32Array(count * 3);
     const scatterPos = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
@@ -742,6 +746,7 @@ export class ChristmasTreeScene {
       uSpiralActive: { value: 0 },
       uSpiralWave: { value: 0 },
       uWaveMix: { value: 0.72 },
+      uMaxPointSize: { value: this.isMobile ? 22.0 : 44.0 },
     };
 
     const mat = new THREE.ShaderMaterial({
@@ -1026,15 +1031,17 @@ export class ChristmasTreeScene {
   }
 
   _initSpiralVortex() {
-    const count = this.isMobile ? 180 : 380;
-    this.vortexCount = count;
-    this.vortexPos = new Float32Array(count * 3);
-    this.vortexSeed = new Float32Array(count);
+    // 100% GPU vertex-shader spiral vortex ribbon (zero per-frame JS loops or buffer uploads during spiral-up!)
+    const count = this.isMobile ? 120 : 340;
+    const dummyPos = new Float32Array(count * 3);
+    const seeds = new Float32Array(count);
+    const strands = new Float32Array(count);
     const colors = new Float32Array(count * 3);
     const color = new THREE.Color();
 
     for (let i = 0; i < count; i++) {
-      this.vortexSeed[i] = i / count;
+      seeds[i] = i / count;
+      strands[i] = (i % 3) * 2.0943951;
       color.setHex(i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0x9cecff : 0x4db5ff);
       colors[i * 3] = color.r;
       colors[i * 3 + 1] = color.g;
@@ -1042,25 +1049,73 @@ export class ChristmasTreeScene {
     }
 
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(this.vortexPos, 3));
+    geo.setAttribute('position', new THREE.BufferAttribute(dummyPos, 3));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+    geo.setAttribute('aStrand', new THREE.BufferAttribute(strands, 1));
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-    this.vortexMat = new THREE.PointsMaterial({
-      size: this.isMobile ? 0.34 : 0.3,
-      map: this.iceGlowTex,
-      vertexColors: true,
+    this.vortexUniforms = {
+      uTime: { value: 0 },
+      uWaveH: { value: 0 },
+      uOpacity: { value: 0 },
+      uPixelRatio: { value: this.renderer.getPixelRatio() },
+      uTex: { value: this.iceGlowTex },
+      uBottomY: { value: this.treeBottomY },
+      uTreeH: { value: this.treeHeight + 0.3 },
+      uMaxPointSize: { value: this.isMobile ? 22.0 : 34.0 },
+    };
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.vortexUniforms,
+      vertexShader: `
+        attribute float aSeed;
+        attribute float aStrand;
+        varying vec3 vColor;
+        varying float vTail;
+        uniform float uTime;
+        uniform float uWaveH;
+        uniform float uPixelRatio;
+        uniform float uBottomY;
+        uniform float uTreeH;
+        uniform float uMaxPointSize;
+        void main() {
+          vColor = color;
+          float h = clamp(uWaveH - aSeed * 0.28, 0.0, 1.04);
+          float y = uBottomY + h * uTreeH;
+          float coneR = h >= 1.0 ? 0.08 : max(0.08, pow(max(0.0, 1.0 - h), 0.92) * 2.38 * (1.06 - 0.16 * (1.0 - aSeed)));
+          float theta = h * 31.4159265 - uTime * 6.5 + aStrand;
+          vec3 p = vec3(cos(theta) * coneR, y, sin(theta) * coneR);
+          vTail = (1.0 - aSeed * 0.72) * smoothstep(0.0, 0.04, h);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp((0.28 + (1.0 - aSeed) * 0.16) * uPixelRatio * (270.0 / max(1.0, -mv.z)), 2.0, uMaxPointSize);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uTex;
+        uniform float uOpacity;
+        varying vec3 vColor;
+        varying float vTail;
+        void main() {
+          vec4 tex = texture2D(uTex, gl_PointCoord);
+          if (tex.a < 0.03) discard;
+          gl_FragColor = vec4(vColor * 1.35, tex.a * uOpacity * vTail);
+        }
+      `,
       transparent: true,
-      opacity: 0,
+      vertexColors: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    this.spiralVortex = new THREE.Points(geo, this.vortexMat);
+
+    this.spiralVortex = new THREE.Points(geo, mat);
+    this.spiralVortex.frustumCulled = false;
     this.spiralVortex.visible = false;
     this.treeGroup.add(this.spiralVortex);
   }
 
   _initTwinkleStarlight() {
-    const count = this.isMobile ? 120 : 260;
+    const count = this.isMobile ? 85 : 260;
     const pos = new Float32Array(count * 3);
     const phases = new Float32Array(count);
     const colors = new Float32Array(count * 3);
@@ -1094,6 +1149,7 @@ export class ChristmasTreeScene {
       uPixelRatio: { value: this.renderer.getPixelRatio() },
       uOpacity: { value: 0 },
       uTex: { value: this.flareTex },
+      uMaxPointSize: { value: this.isMobile ? 24.0 : 42.0 },
     };
 
     const mat = new THREE.ShaderMaterial({
@@ -1106,13 +1162,14 @@ export class ChristmasTreeScene {
         uniform float uTime;
         uniform float uPixelRatio;
         uniform float uOpacity;
+        uniform float uMaxPointSize;
         void main() {
           vColor = color;
           float tw = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(uTime * 5.2 + aPhase), 2.0);
           vAlpha = tw * uOpacity;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp(aSize * (0.7 + 0.5 * tw) * uPixelRatio * (310.0 / max(1.0, -mv.z)), 2.0, 42.0);
+          gl_PointSize = clamp(aSize * (0.7 + 0.5 * tw) * uPixelRatio * (310.0 / max(1.0, -mv.z)), 2.0, uMaxPointSize);
         }
       `,
       fragmentShader: `
@@ -1140,37 +1197,31 @@ export class ChristmasTreeScene {
     this.sleighGroup = new THREE.Group();
     this.sleighGroup.visible = false;
 
-    const redMat = new THREE.MeshStandardMaterial({
+    // Lightweight Lambert materials render 3x faster than PBR on mobile GPUs during the sky flyby.
+    const redMat = new THREE.MeshLambertMaterial({
       color: 0xd62828,
-      emissive: 0x5c0d0d,
-      emissiveIntensity: 0.65,
-      roughness: 0.35,
-      metalness: 0.25,
+      emissive: 0x6b1212,
+      emissiveIntensity: 0.7,
     });
-    const goldMat = new THREE.MeshStandardMaterial({
+    const goldMat = new THREE.MeshLambertMaterial({
       color: 0xffd166,
-      emissive: 0x805a10,
-      emissiveIntensity: 0.65,
-      metalness: 0.85,
-      roughness: 0.2,
+      emissive: 0x996d18,
+      emissiveIntensity: 0.72,
     });
-    const whiteMat = new THREE.MeshStandardMaterial({
+    const whiteMat = new THREE.MeshLambertMaterial({
       color: 0xf8f9fa,
-      emissive: 0x3a4a5e,
-      emissiveIntensity: 0.4,
-      roughness: 0.6,
+      emissive: 0x455870,
+      emissiveIntensity: 0.45,
     });
-    const deerMat = new THREE.MeshStandardMaterial({
+    const deerMat = new THREE.MeshLambertMaterial({
       color: 0xb67a4c,
-      emissive: 0x3b2210,
-      emissiveIntensity: 0.48,
-      roughness: 0.7,
+      emissive: 0x4a2c14,
+      emissiveIntensity: 0.52,
     });
-    const antlerMat = new THREE.MeshStandardMaterial({
+    const antlerMat = new THREE.MeshLambertMaterial({
       color: 0xe8d0a8,
-      emissive: 0x4f3b1e,
-      emissiveIntensity: 0.42,
-      roughness: 0.6,
+      emissive: 0x5c4624,
+      emissiveIntensity: 0.48,
     });
 
     const sleigh = new THREE.Group();
@@ -1198,11 +1249,10 @@ export class ChristmasTreeScene {
 
     const sack = new THREE.Mesh(
       new THREE.SphereGeometry(0.28, 10, 8),
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         color: 0x2a9d8f,
         emissive: 0x0d3834,
         emissiveIntensity: 0.45,
-        roughness: 0.75,
       })
     );
     sack.scale.set(1.1, 0.95, 0.95);
@@ -1214,7 +1264,7 @@ export class ChristmasTreeScene {
     sleigh.add(santaTorso);
     const santaHead = new THREE.Mesh(
       new THREE.SphereGeometry(0.13, 10, 8),
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         color: 0xffd6ba,
         emissive: 0x442a1a,
         emissiveIntensity: 0.35,
@@ -1343,12 +1393,13 @@ export class ChristmasTreeScene {
     this.scene.add(this.sleighGroup);
 
     // Shimmering ice-white stardust wake behind the sleigh
-    const wakeCount = this.isMobile ? 90 : 180;
+    const wakeCount = this.isMobile ? 48 : 160;
     this.wakeCount = wakeCount;
     this.wakePos = new Float32Array(wakeCount * 3);
     this.wakeLife = new Float32Array(wakeCount);
     this.wakeVel = new Float32Array(wakeCount * 3);
     this.wakeCursor = 0;
+    this.wakeFrameToggle = false;
 
     const wakeGeo = new THREE.BufferGeometry();
     wakeGeo.setAttribute('position', new THREE.BufferAttribute(this.wakePos, 3));
@@ -1775,6 +1826,7 @@ export class ChristmasTreeScene {
     this.ribbonUniforms.uPixelRatio.value = dpr;
     this.moteUniforms.uPixelRatio.value = dpr;
     this.ringUniforms.uPixelRatio.value = dpr;
+    this.vortexUniforms.uPixelRatio.value = dpr;
     this.twinkleUniforms.uPixelRatio.value = dpr;
     this.snowCrystal.uniforms.uPixelRatio.value = dpr;
     this.snowFine.uniforms.uPixelRatio.value = dpr;
@@ -1809,23 +1861,16 @@ export class ChristmasTreeScene {
     const showVortex = activeStrength > 0.01;
     this.spiralVortex.visible = showVortex;
     if (showVortex) {
-      this.vortexMat.opacity = vortexOpacity;
-      const bandWidth = 0.28;
-      for (let i = 0; i < this.vortexCount; i++) {
-        const s = this.vortexSeed[i];
-        const h = clamp(waveH - s * bandWidth, 0, 1.04);
-        const y = this.treeBottomY + h * (this.treeHeight + 0.3);
-        const coneR = h >= 1.0 ? 0.08 : treeRadiusAt(h) * (1.08 - 0.18 * (1 - s));
-        const theta = h * Math.PI * 10 - t * 6.5 + (i % 3) * 2.09;
-        const jitter = (1 - s) * 0.12;
-        this.vortexPos[i * 3] = Math.cos(theta) * (coneR + jitter);
-        this.vortexPos[i * 3 + 1] = y;
-        this.vortexPos[i * 3 + 2] = Math.sin(theta) * (coneR + jitter);
-      }
-      this.spiralVortex.geometry.attributes.position.needsUpdate = true;
+      this.vortexUniforms.uTime.value = t;
+      this.vortexUniforms.uWaveH.value = waveH;
+      this.vortexUniforms.uOpacity.value = vortexOpacity;
     }
 
     return { activeStrength, waveH };
+  }
+
+  isSpiralClimaxActive() {
+    return this.spiralAnim.active;
   }
 
   _updateSantaSleigh(dt, t) {
@@ -1864,7 +1909,9 @@ export class ChristmasTreeScene {
       rig.backLeg.rotation.z = -stride * 0.65;
     }
 
-    for (let k = 0; k < 2; k++) {
+    this.wakeFrameToggle = !this.wakeFrameToggle;
+    const emitCount = this.isMobile ? (this.wakeFrameToggle ? 1 : 0) : 2;
+    for (let k = 0; k < emitCount; k++) {
       const idx = this.wakeCursor;
       this.wakeCursor = (this.wakeCursor + 1) % this.wakeCount;
       this.wakePos[idx * 3] = x - 0.6 + (Math.random() - 0.5) * 0.45;
@@ -2030,14 +2077,15 @@ export class ChristmasTreeScene {
       this.twinkleStars.rotation.y = t * 0.05;
     }
 
-    const starPulse = 1 + 0.08 * Math.sin(t * 3.1) + this.starGlowBoost * 0.65;
+    const starPulse = 1 + 0.08 * Math.sin(t * 3.1) + this.starGlowBoost * (this.isMobile ? 0.42 : 0.65);
     this.starGroup.position.y = this.starY + sc * 0.55;
     this.starMesh.rotation.y = t * (0.85 + this.starGlowBoost * 2.8);
-    this.starMat.emissiveIntensity = 1.15 + this.starGlowBoost * 2.8;
-    this.starLight.intensity = 3.2 + this.starGlowBoost * 9.0;
+    this.starMat.emissiveIntensity = 1.15 + this.starGlowBoost * 2.4;
+    this.starLight.intensity = 3.2 + this.starGlowBoost * 7.5;
     this.starHalo.scale.set(2.3 * starPulse, 2.3 * starPulse, 1);
     this.starHalo.material.opacity = clamp(0.75 + this.starGlowBoost * 0.25, 0, 1);
-    this.starFlare.scale.set((2.7 + this.starGlowBoost * 3.8) * starPulse, (2.7 + this.starGlowBoost * 3.8) * starPulse, 1);
+    const flareBase = 2.7 + this.starGlowBoost * (this.isMobile ? 1.8 : 3.4);
+    this.starFlare.scale.set(flareBase * starPulse, flareBase * starPulse, 1);
     this.starFlare.material.opacity = clamp(0.68 + this.starGlowBoost * 0.32, 0, 1);
     this.starFlare.material.rotation = t * 0.25;
 

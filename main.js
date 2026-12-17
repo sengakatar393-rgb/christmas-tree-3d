@@ -507,6 +507,11 @@ function animate(nowMs) {
   requestAnimationFrame(animate);
 
   if (tracker.active) {
+    // During the 2.85s spiral-up climax on mobile, relax hand inference cadence (~180ms)
+    // so MediaPipe CPU work does not compete with the spiral vortex & star ignition animation.
+    if (isMobileDevice) {
+      tracker.baseIntervalMs = scene.isSpiralClimaxActive() ? 180 : 65;
+    }
     const det = tracker.detect(nowMs);
     if (det.updated) {
       const g = gestures.update(det.landmarks, nowMs, { isLowLight: det.isLowLight });

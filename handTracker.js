@@ -365,7 +365,7 @@ export class HandTracker {
     if (this.video.videoWidth === 0 || this.video.videoHeight === 0) {
       return { updated: false, landmarks: null, isLowLight: this.isLowLight };
     }
-    if (nowMs - this.lastDetectMs < this.minIntervalMs) {
+    if (nowMs - this.lastDetectMs < Math.max(this.minIntervalMs, this.baseIntervalMs)) {
       return { updated: false, landmarks: null, isLowLight: this.isLowLight };
     }
     if (this.video.currentTime === this.lastVideoTime) {
@@ -418,7 +418,7 @@ export class HandTracker {
     // Adapt interval so synchronous inference never consumes more than ~35% of the frame budget on mobile.
     const detectCost = performance.now() - detectStart;
     if (this.isMobile) {
-      this.minIntervalMs = Math.min(140, Math.max(this.baseIntervalMs, detectCost * 2.2));
+      this.minIntervalMs = Math.min(220, Math.max(this.baseIntervalMs, detectCost * 2.2));
     }
 
     return { updated: true, landmarks, isLowLight: this.isLowLight };
