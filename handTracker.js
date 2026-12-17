@@ -1,9 +1,109 @@
-// MediaPipe Hand Landmarker wrapper with local WASM/model loading, mobile front camera,
-// FPS throttling, secure-context guard, and lightweight low-light fallback.
+// MediaPipe Hand Landmarker wrapper with local WASM/model loading, fast CDN mirror on GitHub Pages,
+// streaming download progress, CacheStorage caching, mobile CPU delegate safety, and low-light fallback.
 
 const BUNDLE_PATH = './vision_bundle.js';
-const WASM_BASE_PATH = new URL('.', import.meta.url).href.replace(/\/$/, '');
-const MODEL_ASSET_PATH = new URL('./hand_landmarker.task', import.meta.url).href;
+const LOCAL_WASM_BASE = new URL('.', import.meta.url).href.replace(/\/$/, '');
+const LOCAL_MODEL_URL = new URL('./hand_landmarker.task', import.meta.url).href;
+
+const GH_PAGES_MIRRORS = [
+  'https://fastly.jsdelivr.net/gh/sengakatar393-rgb/christmas-tree-3d@main',
+  'https://cdn.jsdelivr.net/gh/sengakatar393-rgb/christmas-tree-3d@main',
+];
+
+const MODEL_CACHE_NAME = 'christmas-tree-mp-v1';
+
+function isGitHubPagesHost() {
+  return typeof location !== 'undefined' && location.hostname.endsWith('.github.io');
+}
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label}超时`)), ms);
+    }),
+  ]);
+}
+
+async function fetchModelBufferWithProgress(urls, onProgress) {
+  // 1) Check CacheStorage first for instant repeat startup on mobile.
+  const cacheKey = 'hand_landmarker.task';
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(MODEL_CACHE_NAME);
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        if (onProgress) onProgress(100);
+        return new Uint8Array(await cached.arrayBuffer());
+      }
+    } catch {
+      // CacheStorage unavailable in private mode; continue with network fetch.
+    }
+  }
+
+  let lastErr = null;
+  for (const url of urls) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 35000);
+    try {
+      const resp = await fetch(url, { signal: controller.signal, mode: 'cors' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+      const total = Number(resp.headers.get('content-length') || 0);
+      let buffer;
+
+      if (resp.body && typeof resp.body.getReader === 'function') {
+        const reader = resp.body.getReader();
+        const chunks = [];
+        let loaded = 0;
+        let lastPct = -1;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          loaded += value.byteLength;
+          if (total > 0 && onProgress) {
+            const pct = Math.min(99, Math.round((loaded / total) * 100));
+            if (pct !== lastPct) {
+              lastPct = pct;
+              onProgress(pct);
+            }
+          }
+        }
+        buffer = new Uint8Array(loaded);
+        let offset = 0;
+        for (const chunk of chunks) {
+          buffer.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+      } else {
+        buffer = new Uint8Array(await resp.arrayBuffer());
+      }
+
+      clearTimeout(timeoutId);
+      if (onProgress) onProgress(100);
+
+      // Save to CacheStorage for instant next visit.
+      if (typeof caches !== 'undefined') {
+        caches
+          .open(MODEL_CACHE_NAME)
+          .then((cache) =>
+            cache.put(
+              cacheKey,
+              new Response(buffer, { headers: { 'Content-Type': 'application/octet-stream' } })
+            )
+          )
+          .catch(() => {});
+      }
+      return buffer;
+    } catch (err) {
+      clearTimeout(timeoutId);
+      lastErr = err;
+    }
+  }
+  throw new Error(`手势模型下载失败: ${lastErr?.message || '网络超时'}`);
+}
 
 export class HandTracker {
   constructor(videoEl, { isMobile = false } = {}) {
@@ -54,15 +154,16 @@ export class HandTracker {
     return { ok: true, reason: '' };
   }
 
-  async _ensureLandmarker() {
+  async _ensureLandmarker(onStatus = null) {
     if (this.landmarker) return this.landmarker;
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
+      if (onStatus) onStatus('正在加载手势脚本...');
       let FilesetResolver;
       let HandLandmarker;
       try {
-        const mod = await import(BUNDLE_PATH);
+        const mod = await withTimeout(import(BUNDLE_PATH), 15000, '手势脚本加载');
         FilesetResolver = mod.FilesetResolver;
         HandLandmarker = mod.HandLandmarker;
       } catch (err) {
@@ -70,21 +171,24 @@ export class HandTracker {
         throw new Error(`本地 MediaPipe 脚本加载失败 (${BUNDLE_PATH}): ${err?.message || err}`);
       }
 
-      let vision;
+      // On GitHub Pages, prefer China-fast jsDelivr mirrors of this exact repo before falling back to raw github.io.
+      const wasmBases = isGitHubPagesHost() ? [...GH_PAGES_MIRRORS, LOCAL_WASM_BASE] : [LOCAL_WASM_BASE];
+      const modelUrls = isGitHubPagesHost()
+        ? [...GH_PAGES_MIRRORS.map((b) => `${b}/hand_landmarker.task`), LOCAL_MODEL_URL]
+        : [LOCAL_MODEL_URL];
+
+      if (onStatus) onStatus('正在下载手势模型 0%...');
+      let modelAssetBuffer;
       try {
-        vision = await FilesetResolver.forVisionTasks(WASM_BASE_PATH);
+        modelAssetBuffer = await fetchModelBufferWithProgress(modelUrls, (pct) => {
+          if (onStatus) onStatus(`正在下载手势模型 ${pct}%...`);
+        });
       } catch (err) {
         this.initPromise = null;
-        throw new Error(`本地 MediaPipe WASM 加载失败 (${WASM_BASE_PATH}): ${err?.message || err}`);
+        throw err;
       }
 
-      const baseOptions = {
-        modelAssetPath: MODEL_ASSET_PATH,
-        delegate: 'GPU',
-      };
-
-      const config = {
-        baseOptions,
+      const commonOpts = {
         runningMode: 'VIDEO',
         numHands: 1,
         minHandDetectionConfidence: 0.48,
@@ -92,19 +196,47 @@ export class HandTracker {
         minTrackingConfidence: 0.45,
       };
 
-      try {
-        this.landmarker = await HandLandmarker.createFromOptions(vision, config);
-      } catch {
-        // Fallback cleanly to CPU delegate if GPU delegate is unavailable on device
+      // On mobile WebViews (WeChat/Baidu/iOS Safari), Three.js already holds a WebGL context;
+      // CPU SIMD WASM avoids dual-WebGL context hangs and runs smoothly at ~18fps.
+      const delegates = this.isMobile ? ['CPU'] : ['GPU', 'CPU'];
+      let initErr = null;
+
+      outer: for (let bIdx = 0; bIdx < wasmBases.length; bIdx++) {
+        const base = wasmBases[bIdx];
+        if (onStatus) onStatus(bIdx === 0 ? '正在加载手势引擎...' : '正在切换备用节点加载引擎...');
+        let vision;
         try {
-          this.landmarker = await HandLandmarker.createFromOptions(vision, {
-            ...config,
-            baseOptions: { modelAssetPath: MODEL_ASSET_PATH, delegate: 'CPU' },
-          });
-        } catch (cpuErr) {
-          this.initPromise = null;
-          throw new Error(`本地手势模型加载失败 (${MODEL_ASSET_PATH}): ${cpuErr?.message || cpuErr}`);
+          vision = await FilesetResolver.forVisionTasks(base);
+        } catch (err) {
+          initErr = err;
+          continue;
         }
+
+        for (let dIdx = 0; dIdx < delegates.length; dIdx++) {
+          const delegate = delegates[dIdx];
+          const isLastAttempt = bIdx === wasmBases.length - 1 && dIdx === delegates.length - 1;
+          try {
+            this.landmarker = await withTimeout(
+              HandLandmarker.createFromOptions(vision, {
+                ...commonOpts,
+                baseOptions: {
+                  modelAssetBuffer: isLastAttempt ? modelAssetBuffer : modelAssetBuffer.slice(),
+                  delegate,
+                },
+              }),
+              40000,
+              '手势引擎初始化'
+            );
+            break outer;
+          } catch (err) {
+            initErr = err;
+          }
+        }
+      }
+
+      if (!this.landmarker) {
+        this.initPromise = null;
+        throw new Error(`手势引擎初始化失败: ${initErr?.message || initErr}`);
       }
 
       return this.landmarker;
@@ -165,9 +297,8 @@ export class HandTracker {
       throw new Error(`视频流播放失败: ${playErr?.message || playErr}`);
     }
 
-    if (onStatus) onStatus('正在加载本地手势模型...');
     try {
-      await this._ensureLandmarker();
+      await this._ensureLandmarker(onStatus);
     } catch (modelErr) {
       this.stop();
       throw modelErr;
