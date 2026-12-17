@@ -1,0 +1,251 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: #020308;
+  color: #f4f1ea;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#app {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: #020308;
+}
+
+#scene-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+#scene-canvas:active {
+  cursor: grabbing;
+}
+
+#camera-video {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0.001;
+  pointer-events: none;
+}
+
+/* Edge status pill */
+#status-pill {
+  position: fixed;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  max-width: calc(100vw - 28px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: rgba(12, 16, 28, 0.56);
+  border: 1px solid rgba(255, 224, 150, 0.18);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-size: 12.5px;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  color: rgba(247, 243, 232, 0.92);
+  pointer-events: none;
+  transition: opacity 0.25s ease, border-color 0.25s ease, background 0.25s ease;
+  z-index: 10;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: rgba(200, 214, 232, 0.6);
+  transition: background 0.25s ease, box-shadow 0.25s ease;
+}
+
+#status-pill[data-mode="active"] {
+  border-color: rgba(114, 238, 170, 0.42);
+}
+
+#status-pill[data-mode="active"] .status-dot {
+  background: #52e592;
+  box-shadow: 0 0 8px rgba(82, 229, 146, 0.85);
+}
+
+#status-pill[data-mode="celebrate"] {
+  border-color: rgba(255, 214, 102, 0.65);
+  background: rgba(34, 24, 8, 0.68);
+}
+
+#status-pill[data-mode="celebrate"] .status-dot {
+  background: #ffd166;
+  box-shadow: 0 0 10px rgba(255, 209, 102, 0.95);
+}
+
+#status-pill[data-mode="loading"] .status-dot {
+  background: #7cc6ff;
+  box-shadow: 0 0 8px rgba(124, 198, 255, 0.85);
+}
+
+#status-pill[data-mode="warn"] {
+  border-color: rgba(255, 132, 118, 0.55);
+  background: rgba(36, 14, 16, 0.68);
+}
+
+#status-pill[data-mode="warn"] .status-dot {
+  background: #ff7b6b;
+  box-shadow: 0 0 8px rgba(255, 123, 107, 0.85);
+}
+
+/* Minimal bottom control bar */
+#controls-dock {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(12, 16, 28, 0.58);
+  border: 1px solid rgba(255, 224, 150, 0.2);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  transition: opacity 0.25s ease, transform 0.25s ease, background 0.25s ease;
+  z-index: 20;
+}
+
+.ctrl-btn {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f6efe0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+}
+
+.ctrl-btn svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ctrl-btn:hover {
+  background: rgba(255, 232, 175, 0.14);
+  border-color: rgba(255, 220, 130, 0.45);
+}
+
+.ctrl-btn:active {
+  transform: scale(0.93);
+}
+
+.ctrl-btn:disabled {
+  opacity: 0.48;
+  cursor: wait;
+}
+
+.ctrl-btn.active {
+  background: rgba(248, 202, 92, 0.22);
+  border-color: rgba(255, 214, 102, 0.78);
+  color: #ffe399;
+  box-shadow: 0 0 16px rgba(255, 206, 86, 0.34);
+}
+
+.badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e9b949;
+  color: #161106;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+/* Immersive mode fallback for iOS Safari & devices without Fullscreen API */
+body.immersive #status-pill {
+  opacity: 0;
+}
+
+body.immersive #controls-dock {
+  left: auto;
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  transform: none;
+  padding: 4px;
+  background: rgba(12, 16, 28, 0.32);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: none;
+}
+
+body.immersive #controls-dock .ctrl-btn:not(#btn-fullscreen) {
+  display: none;
+}
+
+body.immersive #btn-fullscreen {
+  width: 40px;
+  height: 40px;
+  opacity: 0.65;
+}
+
+body.immersive #btn-fullscreen:hover,
+body.immersive #btn-fullscreen:active {
+  opacity: 1;
+}
+
+@media (max-width: 520px) {
+  #controls-dock {
+    gap: 10px;
+    padding: 7px 10px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .ctrl-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  #status-pill {
+    font-size: 12px;
+    padding: 6px 11px;
+  }
+}

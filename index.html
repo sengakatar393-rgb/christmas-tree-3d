@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#020308" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>3D Christmas Tree</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main id="app" aria-label="3D 圣诞树交互舞台">
+      <canvas id="scene-canvas"></canvas>
+
+      <!-- Kept tiny offscreen instead of display:none so iOS Safari keeps decoding video frames -->
+      <video id="camera-video" playsinline webkit-playsinline muted autoplay aria-hidden="true"></video>
+
+      <!-- Subtle edge status pill showing current gesture or system status -->
+      <div id="status-pill" role="status" aria-live="polite" data-mode="idle">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="status-text">就绪</span>
+      </div>
+
+      <!-- Minimal 4-button dock: Photo Upload, Camera, Music, Fullscreen/Immersive -->
+      <nav id="controls-dock" aria-label="场景控制">
+        <button id="btn-photo" class="ctrl-btn" type="button" title="上传照片" aria-label="上传照片">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="3" />
+            <circle cx="9" cy="10" r="1.6" />
+            <path d="M21 15l-4.5-4.5L11 16l-2.5-2.5L3 19" />
+          </svg>
+          <span id="photo-badge" class="badge" hidden>0</span>
+        </button>
+
+        <button
+          id="btn-camera"
+          class="ctrl-btn"
+          type="button"
+          title="开启或关闭手势摄像头"
+          aria-label="手势摄像头"
+          aria-pressed="false"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.4-2h4.2l1.4 2h2A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z" />
+            <circle cx="12" cy="12.5" r="3.4" />
+          </svg>
+        </button>
+
+        <button
+          id="btn-music"
+          class="ctrl-btn"
+          type="button"
+          title="播放或暂停圣诞音乐"
+          aria-label="圣诞音乐"
+          aria-pressed="false"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 18V6l11-2v12" />
+            <circle cx="6.5" cy="18" r="2.5" />
+            <circle cx="17.5" cy="16" r="2.5" />
+          </svg>
+        </button>
+
+        <button
+          id="btn-fullscreen"
+          class="ctrl-btn"
+          type="button"
+          title="全屏"
+          aria-label="全屏或沉浸模式"
+          aria-pressed="false"
+        >
+          <svg id="icon-fs-enter" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+          </svg>
+          <svg id="icon-fs-exit" viewBox="0 0 24 24" aria-hidden="true" style="display: none">
+            <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+          </svg>
+        </button>
+      </nav>
+
+      <input id="photo-input" type="file" accept="image/*" multiple hidden />
+    </main>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
